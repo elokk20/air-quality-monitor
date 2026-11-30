@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../models/air_quality.dart';
@@ -38,7 +39,6 @@ class _HomeDashboardState extends State<HomeDashboard> {
 
   bool _searching = false;
   bool _refreshing = false;
-  int _tab = 0;
 
   @override
   void dispose() {
@@ -107,37 +107,32 @@ class _HomeDashboardState extends State<HomeDashboard> {
       backgroundColor: sky,
       body: SafeArea(
         bottom: false,
-        child: Stack(
-          children: [
-            CustomScrollView(
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                SliverToBoxAdapter(child: _header()),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate([
-                      _greeting(),
-                      const SizedBox(height: 18),
-                      _searchBar(),
-                      if (widget.isLoading || widget.errorMessage != null) ...[
-                        const SizedBox(height: 12),
-                        _requestStatus(),
-                      ],
-                      const SizedBox(height: 18),
-                      _heroCard(),
-                      const SizedBox(height: 18),
-                      _highlights(),
-                      const SizedBox(height: 22),
-                      _pollutants(),
-                      const SizedBox(height: 22),
-                      _recentCity(),
-                    ]),
-                  ),
-                ),
-              ],
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(child: _header()),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  _greeting(),
+                  const SizedBox(height: 18),
+                  _searchBar(),
+                  if (widget.isLoading || widget.errorMessage != null) ...[
+                    const SizedBox(height: 12),
+                    _requestStatus(),
+                  ],
+                  const SizedBox(height: 18),
+                  _heroCard(),
+                  const SizedBox(height: 18),
+                  _highlights(),
+                  const SizedBox(height: 22),
+                  _pollutants(),
+                  const SizedBox(height: 22),
+                  _recentCity(),
+                ]),
+              ),
             ),
-            _bottomNavigation(),
           ],
         ),
       ),
@@ -1065,91 +1060,6 @@ class _HomeDashboardState extends State<HomeDashboard> {
         ),
         child: child,
       );
-
-  Widget _bottomNavigation() => Positioned(
-    left: 0,
-    right: 0,
-    bottom: 18,
-    child: SafeArea(
-      top: false,
-      child: Center(
-        child: Container(
-          width: 260,
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: white.withValues(alpha: .96),
-            borderRadius: BorderRadius.circular(40),
-            boxShadow: [
-              BoxShadow(
-                color: navy.withValues(alpha: .12),
-                blurRadius: 28,
-                offset: const Offset(0, 9),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              _navItem(0, Icons.home_rounded, 'Beranda'),
-              _navItem(1, Icons.analytics_outlined, 'Detail'),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-
-  Widget _navItem(int index, IconData icon, String label) {
-    final selected = _tab == index;
-
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(30),
-        onTap: () {
-          setState(() => _tab = index);
-
-          if (index == 1) {
-            widget.onOpenDetails?.call();
-
-            if (widget.onOpenDetails == null) {
-              _message('Halaman detail akan dihubungkan berikutnya.');
-            }
-          }
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          height: 46,
-          decoration: BoxDecoration(
-            color: selected ? primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(30),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: primary.withValues(alpha: .22),
-                      blurRadius: 14,
-                      offset: const Offset(0, 5),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 18, color: selected ? white : muted),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? white : muted,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _Pollutant {
