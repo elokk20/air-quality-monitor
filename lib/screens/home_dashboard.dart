@@ -71,13 +71,20 @@ class _HomeDashboardState extends State<HomeDashboard> {
       await widget.onSearchCity!(city);
     } catch (_) {
       if (mounted) {
-        _message('Gagal mencari kota. Periksa koneksi internet dan nama kota.');
+        _message(
+          'Gagal mencari kota. Periksa koneksi internet dan nama kota.',
+        );
       }
     } finally {
       if (mounted) {
         setState(() => _searching = false);
       }
     }
+  }
+
+  Future<void> _searchPopularCity(String city) async {
+    _searchController.text = city;
+    await _search();
   }
 
   Future<void> _refresh() async {
@@ -101,6 +108,38 @@ class _HomeDashboardState extends State<HomeDashboard> {
     }
   }
 
+  Future<void> _retry() async {
+    if (widget.airQuality != null) {
+      await _refresh();
+      return;
+    }
+
+    final city = widget.lastCity ?? 'Makassar';
+
+    if (widget.onSearchCity == null) {
+      _message('Pencarian belum terhubung ke API.');
+      return;
+    }
+
+    _searchController.text = city;
+
+    await _search();
+  }
+
+  bool get _hasError =>
+      widget.errorMessage != null && widget.errorMessage!.isNotEmpty;
+
+  bool get _showLoadingState =>
+      widget.isLoading && widget.airQuality == null;
+
+  bool get _showErrorState =>
+      _hasError && widget.airQuality == null && !widget.isLoading;
+
+  bool get _showEmptyState =>
+      widget.airQuality == null &&
+      !_showLoadingState &&
+      !_showErrorState;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -118,18 +157,30 @@ class _HomeDashboardState extends State<HomeDashboard> {
                   _greeting(),
                   const SizedBox(height: 18),
                   _searchBar(),
-                  if (widget.isLoading || widget.errorMessage != null) ...[
-                    const SizedBox(height: 12),
-                    _requestStatus(),
+
+                  if (_showLoadingState) ...[
+                    const SizedBox(height: 18),
+                    _loadingState(),
+                  ] else if (_showErrorState) ...[
+                    const SizedBox(height: 18),
+                    _errorState(),
+                  ] else if (_showEmptyState) ...[
+                    const SizedBox(height: 18),
+                    _emptyState(),
+                  ] else ...[
+                    if (widget.isLoading || _hasError) ...[
+                      const SizedBox(height: 12),
+                      _requestStatus(),
+                    ],
+                    const SizedBox(height: 18),
+                    _heroCard(),
+                    const SizedBox(height: 18),
+                    _highlights(),
+                    const SizedBox(height: 22),
+                    _pollutants(),
+                    const SizedBox(height: 22),
+                    _recentCity(),
                   ],
-                  const SizedBox(height: 18),
-                  _heroCard(),
-                  const SizedBox(height: 18),
-                  _highlights(),
-                  const SizedBox(height: 22),
-                  _pollutants(),
-                  const SizedBox(height: 22),
-                  _recentCity(),
                 ]),
               ),
             ),
@@ -139,8 +190,482 @@ class _HomeDashboardState extends State<HomeDashboard> {
     );
   }
 
+  // STATE 1: LOADING
+
+  Widget _loadingState() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: white,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: primary.withValues(alpha: .07),
+                blurRadius: 20,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: const BoxDecoration(
+                  color: sky,
+                  shape: BoxShape.circle,
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(11),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Memuat kualitas udara...',
+                      style: TextStyle(
+                        color: navy,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Mengambil data cuaca dan polutan kota.',
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 15),
+        _loadingSkeleton(),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            const Icon(
+              Icons.cloud_sync_rounded,
+              color: primary,
+              size: 16,
+            ),
+            const SizedBox(width: 7),
+            const Expanded(
+              child: Text(
+                'Menghubungkan ke layanan Open-Meteo',
+                style: TextStyle(
+                  color: muted,
+                  fontSize: 10,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.8,
+                color: primary.withValues(alpha: .7),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _loadingSkeleton() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withValues(alpha: .07),
+            blurRadius: 22,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _shimmer(width: 125, height: 17),
+                    const SizedBox(height: 9),
+                    _shimmer(width: 85, height: 11),
+                  ],
+                ),
+              ),
+              _shimmer(width: 55, height: 55, radius: 16),
+            ],
+          ),
+          const SizedBox(height: 22),
+          _shimmer(width: double.infinity, height: 65),
+          const SizedBox(height: 17),
+          Row(
+            children: [
+              Expanded(child: _shimmer(height: 70)),
+              const SizedBox(width: 9),
+              Expanded(child: _shimmer(height: 70)),
+            ],
+          ),
+          const SizedBox(height: 19),
+          _shimmer(width: 145, height: 13),
+          const SizedBox(height: 12),
+          GridView.builder(
+            itemCount: 4,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 9,
+              mainAxisSpacing: 9,
+              mainAxisExtent: 76,
+            ),
+            itemBuilder: (context, index) {
+              return _shimmer(
+                width: double.infinity,
+                height: 76,
+                radius: 15,
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _shimmer({
+    double width = double.infinity,
+    double height = 14,
+    double radius = 8,
+  }) {
+    return _ShimmerBlock(
+      width: width,
+      height: height,
+      radius: radius,
+    );
+  }
+
+  // STATE 2: ERROR
+
+  Widget _errorState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: white,
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withValues(alpha: .08),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 108,
+            height: 108,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF1E8),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: const Color(0xFFFFE0CC),
+                width: 1,
+              ),
+            ),
+            child: const Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 49,
+                  color: Color(0xFFF97316),
+                ),
+                Positioned(
+                  right: 7,
+                  bottom: 8,
+                  child: CircleAvatar(
+                    radius: 17,
+                    backgroundColor: Color(0xFFDC2626),
+                    child: Icon(
+                      Icons.wifi_off_rounded,
+                      size: 17,
+                      color: white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'Data belum dapat dimuat',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: navy,
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 9),
+          Text(
+            widget.errorMessage ??
+                'Terjadi gangguan saat mengambil data kualitas udara.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: muted,
+              fontSize: 12,
+              height: 1.6,
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: ElevatedButton.icon(
+              onPressed: _searching || _refreshing ? null : _retry,
+              icon: _searching || _refreshing
+                  ? const SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: white,
+                      ),
+                    )
+                  : const Icon(Icons.refresh_rounded, size: 20),
+              label: const Text(
+                'Coba Lagi',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                elevation: 3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Pastikan koneksi internet stabil dan coba kembali.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Color(0xFF94A3B8),
+              fontSize: 10,
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Divider(color: Color(0xFFE2E8F0)),
+          const SizedBox(height: 9),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 14,
+                color: primary,
+              ),
+              SizedBox(width: 6),
+              Text(
+                'Sumber data: Open-Meteo',
+                style: TextStyle(
+                  color: muted,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // STATE 3: EMPTY
+
+  Widget _emptyState() {
+    const cities = ['Makassar', 'Jakarta', 'Bandung', 'Surabaya'];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(19, 23, 19, 22),
+      decoration: BoxDecoration(
+        color: white,
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withValues(alpha: .08),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 108,
+            height: 108,
+            decoration: const BoxDecoration(
+              color: Color(0xFFEAF2FF),
+              shape: BoxShape.circle,
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                const Icon(
+                  Icons.travel_explore_rounded,
+                  color: primary,
+                  size: 52,
+                ),
+                Positioned(
+                  top: 7,
+                  right: 10,
+                  child: Container(
+                    width: 29,
+                    height: 29,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFDCFCE7),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.air_rounded,
+                      color: Color(0xFF059669),
+                      size: 17,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 19),
+          const Text(
+            'Cari kota untuk melihat kualitas udaranya',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: navy,
+              fontSize: 17,
+              height: 1.4,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 9),
+          const Text(
+            'Masukkan nama kota pada kolom pencarian atau pilih salah satu kota populer di bawah ini.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: muted,
+              fontSize: 12,
+              height: 1.6,
+            ),
+          ),
+          const SizedBox(height: 23),
+          const Text(
+            'KOTA POPULER DI INDONESIA',
+            style: TextStyle(
+              color: muted,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: .8,
+            ),
+          ),
+          const SizedBox(height: 13),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 9,
+            runSpacing: 10,
+            children: cities.map((city) {
+              return InkWell(
+                onTap: _searching ? null : () => _searchPopularCity(city),
+                borderRadius: BorderRadius.circular(30),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: sky,
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(
+                      color: primary.withValues(alpha: .12),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.location_on_rounded,
+                        color: primary,
+                        size: 15,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        city,
+                        style: const TextStyle(
+                          color: primary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          if (_searching) ...[
+            const SizedBox(height: 20),
+            const CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: primary,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Mencari data kota...',
+              style: TextStyle(
+                color: muted,
+                fontSize: 10,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // STATUS WHEN PREVIOUS DATA IS STILL AVAILABLE
+
   Widget _requestStatus() {
-    if (widget.errorMessage != null) {
+    if (_hasError) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(12),
@@ -160,7 +685,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
             const SizedBox(width: 9),
             Expanded(
               child: Text(
-                widget.errorMessage!,
+                'Pembaruan gagal: ${widget.errorMessage}',
                 style: const TextStyle(
                   color: Color(0xFF991B1B),
                   fontSize: 11,
@@ -174,20 +699,22 @@ class _HomeDashboardState extends State<HomeDashboard> {
     }
 
     if (widget.isLoading) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      return const Row(
         children: [
-          const Text(
-            'Mengambil data kualitas udara...',
-            style: TextStyle(color: muted, fontSize: 11),
-          ),
-          const SizedBox(height: 7),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: const LinearProgressIndicator(
-              minHeight: 4,
-              backgroundColor: Color(0xFFD5E8FA),
+          SizedBox(
+            width: 13,
+            height: 13,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
               color: primary,
+            ),
+          ),
+          SizedBox(width: 9),
+          Text(
+            'Memperbarui data kualitas udara...',
+            style: TextStyle(
+              color: muted,
+              fontSize: 11,
             ),
           ),
         ],
@@ -218,7 +745,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
             color: white,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: const Icon(Icons.cloud_rounded, color: primary, size: 25),
+          child: const Icon(
+            Icons.cloud_rounded,
+            color: primary,
+            size: 25,
+          ),
         ),
         const SizedBox(width: 9),
         const Text(
@@ -234,12 +765,19 @@ class _HomeDashboardState extends State<HomeDashboard> {
         IconButton(
           tooltip: 'Notifikasi',
           onPressed: () => _message('Belum ada notifikasi.'),
-          icon: const Icon(Icons.notifications_none_rounded, color: muted),
+          icon: const Icon(
+            Icons.notifications_none_rounded,
+            color: muted,
+          ),
         ),
         const CircleAvatar(
           radius: 17,
           backgroundColor: primary,
-          child: Icon(Icons.person_outline, color: white, size: 20),
+          child: Icon(
+            Icons.person_outline,
+            color: white,
+            size: 20,
+          ),
         ),
       ],
     ),
@@ -264,7 +802,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
             SizedBox(height: 5),
             Text(
               'Pantau kualitas udara hari ini untuk hidup lebih sehat.',
-              style: TextStyle(color: muted, fontSize: 13, height: 1.45),
+              style: TextStyle(
+                color: muted,
+                fontSize: 13,
+                height: 1.45,
+              ),
             ),
           ],
         ),
@@ -284,7 +826,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
             ),
           ],
         ),
-        child: const Icon(Icons.eco_rounded, color: primary, size: 26),
+        child: const Icon(
+          Icons.eco_rounded,
+          color: primary,
+          size: 26,
+        ),
       ),
     ],
   );
@@ -305,7 +851,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
     ),
     child: Row(
       children: [
-        const Icon(Icons.search_rounded, color: Color(0xFF94A3B8), size: 23),
+        const Icon(
+          Icons.search_rounded,
+          color: Color(0xFF94A3B8),
+          size: 23,
+        ),
         const SizedBox(width: 9),
         Expanded(
           child: TextField(
@@ -314,7 +864,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
             onSubmitted: (_) => _search(),
             decoration: const InputDecoration(
               hintText: 'Cari kota, misalnya Makassar...',
-              hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+              hintStyle: TextStyle(
+                color: Color(0xFF94A3B8),
+                fontSize: 13,
+              ),
               border: InputBorder.none,
               isDense: true,
             ),
@@ -341,12 +894,16 @@ class _HomeDashboardState extends State<HomeDashboard> {
                       color: white,
                     ),
                   )
-                : const Icon(Icons.arrow_forward_rounded, size: 20),
+                : const Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 20,
+                  ),
           ),
         ),
       ],
     ),
   );
+
 
   Widget _heroCard() {
     final data = widget.airQuality;
@@ -395,12 +952,17 @@ class _HomeDashboardState extends State<HomeDashboard> {
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [Color(0xFFD8EAFB), Color(0xFFB9D9F7)],
+                      colors: [
+                        Color(0xFFD8EAFB),
+                        Color(0xFFB9D9F7),
+                      ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                   ),
-                  child: CustomPaint(painter: _SkylinePainter()),
+                  child: CustomPaint(
+                    painter: _SkylinePainter(),
+                  ),
                 ),
                 Positioned(
                   top: 12,
@@ -452,9 +1014,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
                               const SizedBox(width: 3),
                               Expanded(
                                 child: Text(
-                                  data == null
-                                      ? 'Menunggu data kota'
-                                      : '${data.city}, ${data.country}',
+                                  '${data?.city ?? '--'}, ${data?.country ?? '--'}',
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: navy,
@@ -469,7 +1029,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
                             padding: EdgeInsets.only(left: 21, top: 3),
                             child: Text(
                               'Data kualitas udara Open-Meteo',
-                              style: TextStyle(color: muted, fontSize: 10),
+                              style: TextStyle(
+                                color: muted,
+                                fontSize: 10,
+                              ),
                             ),
                           ),
                         ],
@@ -492,7 +1055,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
                             TextSpan(
                               children: [
                                 TextSpan(
-                                  text: aqi?.toString() ?? '-',
+                                  text: aqi?.toString() ?? '--',
                                   style: TextStyle(
                                     color: statusColor,
                                     fontSize: 27,
@@ -582,9 +1145,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        data == null
-                            ? 'Menunggu pembaruan data'
-                            : 'Pembaruan: ${data.updatedAt.toLocal()}',
+                        'Pembaruan: ${data?.updatedAt.toLocal() ?? '--'}',
                         style: const TextStyle(
                           color: Color(0xFF94A3B8),
                           fontSize: 9,
@@ -603,9 +1164,14 @@ class _HomeDashboardState extends State<HomeDashboard> {
                           ? const SizedBox(
                               width: 13,
                               height: 13,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
                             )
-                          : const Icon(Icons.refresh_rounded, size: 15),
+                          : const Icon(
+                              Icons.refresh_rounded,
+                              size: 15,
+                            ),
                       label: const Text(
                         'Segarkan',
                         style: TextStyle(
@@ -625,15 +1191,24 @@ class _HomeDashboardState extends State<HomeDashboard> {
   }
 
   Widget _pill(Widget child) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    padding: const EdgeInsets.symmetric(
+      horizontal: 10,
+      vertical: 7,
+    ),
     decoration: BoxDecoration(
       color: white.withValues(alpha: .92),
       borderRadius: BorderRadius.circular(30),
-      boxShadow: [BoxShadow(color: navy.withValues(alpha: .06), blurRadius: 8)],
+      boxShadow: [
+        BoxShadow(
+          color: navy.withValues(alpha: .06),
+          blurRadius: 8,
+        ),
+      ],
     ),
     child: child,
   );
 
+  
   Widget _highlights() {
     final data = widget.airQuality;
     final pm25 = data?.pm25;
@@ -662,7 +1237,9 @@ class _HomeDashboardState extends State<HomeDashboard> {
               Expanded(
                 child: _weatherTile(
                   Icons.water_drop_outlined,
-                  humidity != null ? '${humidity.toStringAsFixed(0)}%' : '--',
+                  humidity != null
+                      ? '${humidity.toStringAsFixed(0)}%'
+                      : '--',
                   'Lembap',
                   const Color(0xFF3988E8),
                 ),
@@ -671,7 +1248,9 @@ class _HomeDashboardState extends State<HomeDashboard> {
               Expanded(
                 child: _weatherTile(
                   Icons.air_rounded,
-                  windSpeed != null ? windSpeed.toStringAsFixed(1) : '--',
+                  windSpeed != null
+                      ? windSpeed.toStringAsFixed(1)
+                      : '--',
                   'Angin km/j',
                   const Color(0xFF0891B2),
                 ),
@@ -694,7 +1273,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
                 ),
                 const TextSpan(
                   text: '  µg/m³',
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                  style: TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -719,7 +1301,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
               Expanded(
                 child: Text(
                   'Pedoman WHO: 15 µg/m³ (rata-rata 24 jam)',
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 9),
+                  style: TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 9,
+                  ),
                 ),
               ),
               Text(
@@ -743,7 +1328,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
     String label,
     Color iconColor,
   ) => _card(
-    padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 5),
+    padding: const EdgeInsets.symmetric(
+      vertical: 13,
+      horizontal: 5,
+    ),
     child: Column(
       children: [
         Icon(icon, color: iconColor, size: 21),
@@ -757,11 +1345,18 @@ class _HomeDashboardState extends State<HomeDashboard> {
           ),
         ),
         const SizedBox(height: 2),
-        Text(label, style: const TextStyle(color: muted, fontSize: 10)),
+        Text(
+          label,
+          style: const TextStyle(
+            color: muted,
+            fontSize: 10,
+          ),
+        ),
       ],
     ),
   );
 
+  
   Widget _pollutants() {
     final data = widget.airQuality;
 
@@ -786,7 +1381,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
         data?.no2?.toStringAsFixed(1) ?? '--',
         'Nitrogen dioksida',
       ),
-      _Pollutant('O₃', data?.o3?.toStringAsFixed(1) ?? '--', 'Ozon permukaan'),
+      _Pollutant(
+        'O₃',
+        data?.o3?.toStringAsFixed(1) ?? '--',
+        'Ozon permukaan',
+      ),
       _Pollutant(
         'SO₂',
         data?.so2?.toStringAsFixed(1) ?? '--',
@@ -819,12 +1418,19 @@ class _HomeDashboardState extends State<HomeDashboard> {
                   SizedBox(height: 3),
                   Text(
                     'Konsentrasi polutan dari Open-Meteo',
-                    style: TextStyle(color: muted, fontSize: 11),
+                    style: TextStyle(
+                      color: muted,
+                      fontSize: 11,
+                    ),
                   ),
                 ],
               ),
             ),
-            const Icon(Icons.info_outline_rounded, color: primary, size: 16),
+            const Icon(
+              Icons.info_outline_rounded,
+              color: primary,
+              size: 16,
+            ),
             const SizedBox(width: 4),
             const Text(
               'µg/m³',
@@ -874,7 +1480,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 3,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFEAF5FF),
                   borderRadius: BorderRadius.circular(20),
@@ -905,7 +1514,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
                 ),
                 const TextSpan(
                   text: ' µg/m³',
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 9),
+                  style: TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 9,
+                  ),
                 ),
               ],
             ),
@@ -917,7 +1529,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
             item.description,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 9),
+            style: const TextStyle(
+              color: Color(0xFF94A3B8),
+              fontSize: 9,
+            ),
           ),
         ],
       ),
@@ -934,7 +1549,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
       children: [
         Row(
           children: [
-            const Icon(Icons.history_rounded, color: muted, size: 20),
+            const Icon(
+              Icons.history_rounded,
+              color: muted,
+              size: 20,
+            ),
             const SizedBox(width: 7),
             const Expanded(
               child: Text(
@@ -1032,7 +1651,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Icon(Icons.chevron_right_rounded, size: 15),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                    ),
                   ],
                 ),
               ),
@@ -1043,23 +1665,90 @@ class _HomeDashboardState extends State<HomeDashboard> {
     );
   }
 
-  Widget _card({required Widget child, required EdgeInsets padding}) =>
-      Container(
-        width: double.infinity,
-        padding: padding,
-        decoration: BoxDecoration(
-          color: white,
-          borderRadius: BorderRadius.circular(19),
-          boxShadow: [
-            BoxShadow(
-              color: primary.withValues(alpha: .055),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
+  Widget _card({
+    required Widget child,
+    required EdgeInsets padding,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: white,
+        borderRadius: BorderRadius.circular(19),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withValues(alpha: .055),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+// SHIMMER ANIMATION
+
+class _ShimmerBlock extends StatefulWidget {
+  const _ShimmerBlock({
+    required this.width,
+    required this.height,
+    required this.radius,
+  });
+
+  final double width;
+  final double height;
+  final double radius;
+
+  @override
+  State<_ShimmerBlock> createState() => _ShimmerBlockState();
+}
+
+class _ShimmerBlockState extends State<_ShimmerBlock>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.radius),
+            gradient: LinearGradient(
+              begin: Alignment(-1.5 + _controller.value * 3, 0),
+              end: Alignment(-.5 + _controller.value * 3, 0),
+              colors: const [
+                Color(0xFFE5EDF6),
+                Color(0xFFF5F9FD),
+                Color(0xFFE5EDF6),
+              ],
             ),
-          ],
-        ),
-        child: child,
-      );
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _Pollutant {
@@ -1077,7 +1766,10 @@ class _BarSegment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Expanded(
-    child: ColoredBox(color: color, child: const SizedBox(height: 7)),
+    child: ColoredBox(
+      color: color,
+      child: const SizedBox(height: 7),
+    ),
   );
 }
 
@@ -1139,7 +1831,10 @@ class _SkylinePainter extends CustomPainter {
 
     for (var i = 0; i < buildings.length; i++) {
       canvas.drawRRect(
-        RRect.fromRectAndRadius(buildings[i], const Radius.circular(3)),
+        RRect.fromRectAndRadius(
+          buildings[i],
+          const Radius.circular(3),
+        ),
         i.isEven ? paintA : paintB,
       );
     }
@@ -1147,7 +1842,8 @@ class _SkylinePainter extends CustomPainter {
     canvas.drawCircle(
       Offset(size.width * .84, size.height * .25),
       17,
-      Paint()..color = const Color(0xFFFFD27A).withValues(alpha: .85),
+      Paint()
+        ..color = const Color(0xFFFFD27A).withValues(alpha: .85),
     );
   }
 
