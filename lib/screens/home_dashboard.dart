@@ -1,7 +1,8 @@
-
 import 'package:flutter/material.dart';
 
 import '../models/air_quality.dart';
+import '../widgets/aether_logo.dart';
+import 'dart:async';
 
 class HomeDashboard extends StatefulWidget {
   const HomeDashboard({
@@ -9,8 +10,10 @@ class HomeDashboard extends StatefulWidget {
     this.onSearchCity,
     this.onRefresh,
     this.onOpenDetails,
+    this.onUseCurrentLocation,
     this.airQuality,
     this.isLoading = false,
+    this.isLocating = false,
     this.errorMessage,
     this.lastCity,
   });
@@ -18,9 +21,11 @@ class HomeDashboard extends StatefulWidget {
   final Future<void> Function(String city)? onSearchCity;
   final Future<void> Function()? onRefresh;
   final VoidCallback? onOpenDetails;
+  final Future<void> Function()? onUseCurrentLocation;
 
   final AirQuality? airQuality;
   final bool isLoading;
+  final bool isLocating;
   final String? errorMessage;
   final String? lastCity;
 
@@ -35,21 +40,49 @@ class _HomeDashboardState extends State<HomeDashboard> {
   static const muted = Color(0xFF64748B);
   static const white = Colors.white;
 
-  final _searchController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
 
   bool _searching = false;
   bool _refreshing = false;
 
+  late DateTime _currentTime;
+Timer? _clockTimer;
+
+@override
+void initState() {
+  super.initState();
+
+  _currentTime = DateTime.now();
+
+  _clockTimer = Timer.periodic(
+    const Duration(seconds: 1),
+    (_) {
+      if (mounted) {
+        setState(() {
+          _currentTime = DateTime.now();
+        });
+      }
+    },
+  );
+}
+
   @override
   void dispose() {
+    _clockTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  void _message(String value) {
+  void _message(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(value)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: navy,
+        ),
+      );
   }
 
   Future<void> _search() async {
@@ -61,7 +94,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
     }
 
     if (widget.onSearchCity == null) {
-      _message('Pencarian kota belum dihubungkan ke API.');
+      _message('Pencarian kota belum tersedia.');
       return;
     }
 
@@ -87,9 +120,18 @@ class _HomeDashboardState extends State<HomeDashboard> {
     await _search();
   }
 
+  Future<void> _useCurrentLocation() async {
+    if (widget.onUseCurrentLocation == null || widget.isLocating) {
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    await widget.onUseCurrentLocation!();
+  }
+
   Future<void> _refresh() async {
     if (widget.onRefresh == null) {
-      _message('Refresh belum dihubungkan ke API.');
+      _message('Refresh belum tersedia.');
       return;
     }
 
@@ -114,15 +156,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
       return;
     }
 
-    final city = widget.lastCity ?? 'Makassar';
-
-    if (widget.onSearchCity == null) {
-      _message('Pencarian belum terhubung ke API.');
-      return;
-    }
-
-    _searchController.text = city;
-
+    _searchController.text = widget.lastCity ?? 'Makassar';
     await _search();
   }
 
@@ -140,6 +174,24 @@ class _HomeDashboardState extends State<HomeDashboard> {
       !_showLoadingState &&
       !_showErrorState;
 
+  String _formatCurrentTime(DateTime dateTime) {
+  final hour = dateTime.hour.toString().padLeft(2, '0');
+  final minute = dateTime.minute.toString().padLeft(2, '0');
+
+  final offset = dateTime.timeZoneOffset;
+
+  final zone = switch (offset.inMinutes) {
+    420 => 'WIB',
+    480 => 'WITA',
+    540 => 'WIT',
+    _ => 'UTC${offset.isNegative ? '-' : '+'}'
+        '${offset.inHours.abs().toString().padLeft(2, '0')}:'
+        '${(offset.inMinutes.abs() % 60).toString().padLeft(2, '0')}',
+  };
+
+  return '$hour.$minute $zone';
+}
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -151,21 +203,20 @@ class _HomeDashboardState extends State<HomeDashboard> {
           slivers: [
             SliverToBoxAdapter(child: _header()),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 112),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
                   _greeting(),
                   const SizedBox(height: 18),
                   _searchBar(),
-
                   if (_showLoadingState) ...[
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
                     _loadingState(),
                   ] else if (_showErrorState) ...[
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
                     _errorState(),
                   ] else if (_showEmptyState) ...[
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
                     _emptyState(),
                   ] else ...[
                     if (widget.isLoading || _hasError) ...[
@@ -176,9 +227,9 @@ class _HomeDashboardState extends State<HomeDashboard> {
                     _heroCard(),
                     const SizedBox(height: 18),
                     _highlights(),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 23),
                     _pollutants(),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 23),
                     _recentCity(),
                   ],
                 ]),
@@ -190,44 +241,949 @@ class _HomeDashboardState extends State<HomeDashboard> {
     );
   }
 
-  // STATE 1: LOADING
+  Widget _header() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 13),
+      decoration: BoxDecoration(
+        color: sky,
+        boxShadow: [
+          BoxShadow(
+            color: navy.withValues(alpha: .04),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: const Row(
+        children: [
+          AetherLogo(size: 42),
+          SizedBox(width: 9),
+          Text(
+            'AETHER',
+            style: TextStyle(
+              color: navy,
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              letterSpacing: .5,
+            ),
+          ),
+          Spacer(),
+          Text(
+            'AIR QUALITY MONITOR',
+            style: TextStyle(
+              color: muted,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              letterSpacing: .8,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _loadingState() {
-    return Column(
+  Widget _greeting() {
+    return const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.all(15),
+        Text(
+          'Halo, selamat datang!',
+          style: TextStyle(
+            color: navy,
+            fontSize: 23,
+            height: 1.25,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -.5,
+          ),
+        ),
+        SizedBox(height: 5),
+        Text(
+          'Pantau kualitas udara hari ini untuk hidup lebih sehat.',
+          style: TextStyle(
+            color: muted,
+            fontSize: 13,
+            height: 1.5,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _searchBar() {
+    return Container(
+      height: 55,
+      padding: const EdgeInsets.only(left: 16, right: 7),
+      decoration: BoxDecoration(
+        color: white,
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withValues(alpha: .08),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.search_rounded,
+            color: Color(0xFF94A3B8),
+            size: 23,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _search(),
+              decoration: const InputDecoration(
+                hintText: 'Cari kota, misalnya Makassar...',
+                hintStyle: TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 12,
+                ),
+                border: InputBorder.none,
+                isDense: true,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 41,
+            height: 41,
+            child: ElevatedButton(
+              onPressed: _searching || widget.isLocating ? null : _search,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: white,
+                padding: EdgeInsets.zero,
+                shape: const CircleBorder(),
+                elevation: 2,
+              ),
+              child: _searching
+                  ? const SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: white,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 20,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _locationButton() {
+    return Material(
+      color: white.withValues(alpha: .95),
+      borderRadius: BorderRadius.circular(30),
+      child: InkWell(
+        onTap: widget.isLocating ? null : _useCurrentLocation,
+        borderRadius: BorderRadius.circular(30),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 11,
+            vertical: 8,
+          ),
           decoration: BoxDecoration(
-            color: white,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: primary.withValues(alpha: .07),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(
+              color: primary.withValues(alpha: .12),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.isLocating)
+                const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: primary,
+                  ),
+                )
+              else
+                const Icon(
+                  Icons.my_location_rounded,
+                  color: primary,
+                  size: 16,
+                ),
+              const SizedBox(width: 6),
+              Text(
+                widget.isLocating ? 'Mencari...' : 'Lokasi Saya',
+                style: const TextStyle(
+                  color: primary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _heroCard() {
+    final data = widget.airQuality;
+    final aqi = data?.aqi;
+    final status = data?.aqiLabel ?? 'Belum tersedia';
+
+    final statusColor = switch (aqi) {
+      1 => const Color(0xFF059669),
+      2 => const Color(0xFF65A30D),
+      3 => const Color(0xFFF59E0B),
+      4 => const Color(0xFFF97316),
+      5 => const Color(0xFFDC2626),
+      _ => muted,
+    };
+
+    final recommendation = switch (aqi) {
+      1 => 'Kualitas udara baik. Aktivitas di luar ruangan umumnya aman.',
+      2 => 'Kualitas udara cukup. Orang yang sensitif perlu memperhatikan kondisi tubuh.',
+      3 => 'Kelompok sensitif sebaiknya membatasi aktivitas luar ruangan yang terlalu lama.',
+      4 => 'Kurangi aktivitas luar ruangan. Gunakan masker jika harus keluar.',
+      5 => 'Hindari aktivitas luar ruangan jika memungkinkan.',
+      _ => 'Cari kota untuk melihat informasi kualitas udara.',
+    };
+
+    return Container(
+      decoration: BoxDecoration(
+        color: white,
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withValues(alpha: .10),
+            blurRadius: 26,
+            offset: const Offset(0, 9),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 112,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Color(0xFFD8EAFB),
+                        Color(0xFFB9D9F7),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: CustomPaint(
+                    painter: _SkylinePainter(),
+                  ),
+                ),
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: _pill(
+                    const Text(
+                      'KUALITAS UDARA TERKINI',
+                      style: TextStyle(
+                        color: navy,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: .6,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 10,
+                  right: 12,
+                  child: _locationButton(),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(17, 14, 17, 16),
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.location_on_rounded,
+                                color: primary,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 3),
+                              Expanded(
+                                child: Text(
+                                  '${data?.city ?? '--'}, ${data?.country ?? '--'}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: navy,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.only(left: 21, top: 4),
+                            child: Text(
+                              'Data kualitas udara Open-Meteo',
+                              style: TextStyle(
+                                color: muted,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: .10),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: aqi?.toString() ?? '--',
+                                  style: TextStyle(
+                                    color: statusColor,
+                                    fontSize: 27,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const TextSpan(
+                                  text: ' / 5 AQI',
+                                  style: TextStyle(
+                                    color: navy,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          status,
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 15),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: .08),
+                    borderRadius: BorderRadius.circular(17),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 16,
+                        backgroundColor: white,
+                        child: Icon(
+                          Icons.health_and_safety_rounded,
+                          color: statusColor,
+                          size: 19,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Rekomendasi Kesehatan',
+                              style: TextStyle(
+                                color: navy,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              recommendation,
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 11,
+                                height: 1.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.schedule_rounded,
+                      color: Color(0xFF94A3B8),
+                      size: 14,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        'Waktu sekarang: ${_formatCurrentTime(_currentTime)}',
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 9,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _refreshing ? null : _refresh,
+                      style: TextButton.styleFrom(
+                        foregroundColor: primary,
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: _refreshing
+                          ? const SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.refresh_rounded,
+                              size: 15,
+                            ),
+                      label: const Text(
+                        'Segarkan',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(Widget child) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 7,
+      ),
+      decoration: BoxDecoration(
+        color: white.withValues(alpha: .92),
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: navy.withValues(alpha: .06),
+            blurRadius: 8,
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _highlights() {
+    final data = widget.airQuality;
+
+    return _card(
+      padding: const EdgeInsets.all(15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Kondisi Cuaca',
+            style: TextStyle(
+              color: navy,
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _weatherTile(
+                  Icons.thermostat_rounded,
+                  data?.temperature != null
+                      ? '${data!.temperature!.toStringAsFixed(1)}°C'
+                      : '--',
+                  'Suhu',
+                  const Color(0xFFF59E0B),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _weatherTile(
+                  Icons.water_drop_outlined,
+                  data?.humidity != null
+                      ? '${data!.humidity!.toStringAsFixed(0)}%'
+                      : '--',
+                  'Lembap',
+                  primary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _weatherTile(
+                  Icons.air_rounded,
+                  data?.windSpeed != null
+                      ? data!.windSpeed!.toStringAsFixed(1)
+                      : '--',
+                  'Angin km/j',
+                  const Color(0xFF0891B2),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 19),
+          const Divider(color: Color(0xFFEAF0F6)),
+          const SizedBox(height: 12),
+          const Text(
+            'Konsentrasi PM2.5',
+            style: TextStyle(
+              color: muted,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: data?.pm25?.toStringAsFixed(1) ?? '--',
+                  style: const TextStyle(
+                    color: navy,
+                    fontSize: 34,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1,
+                  ),
+                ),
+                const TextSpan(
+                  text: '  µg/m³',
+                  style: TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 11),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: const Row(
+              children: [
+                _BarSegment(Color(0xFF10B981)),
+                _BarSegment(Color(0xFF84CC16)),
+                _BarSegment(Color(0xFFF59E0B)),
+                _BarSegment(Color(0xFFF97316)),
+                _BarSegment(Color(0xFFEF4444)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 7),
+          const Text(
+            'Pedoman WHO: 15 µg/m³ (rata-rata 24 jam)',
+            style: TextStyle(
+              color: Color(0xFF94A3B8),
+              fontSize: 9,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _weatherTile(
+    IconData icon,
+    String value,
+    String label,
+    Color iconColor,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        vertical: 13,
+        horizontal: 4,
+      ),
+      decoration: BoxDecoration(
+        color: sky.withValues(alpha: .75),
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: iconColor, size: 21),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: navy,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            style: const TextStyle(
+              color: muted,
+              fontSize: 10,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pollutants() {
+    final data = widget.airQuality;
+
+    final items = [
+      _Pollutant(
+        'PM10',
+        data?.pm10?.toStringAsFixed(1) ?? '--',
+        'Partikel debu kasar',
+      ),
+      _Pollutant(
+        'CO',
+        data?.co?.toStringAsFixed(1) ?? '--',
+        'Karbon monoksida',
+      ),
+      _Pollutant(
+        'NO',
+        data?.no?.toStringAsFixed(1) ?? '--',
+        'Nitrogen monoksida',
+      ),
+      _Pollutant(
+        'NO₂',
+        data?.no2?.toStringAsFixed(1) ?? '--',
+        'Nitrogen dioksida',
+      ),
+      _Pollutant(
+        'O₃',
+        data?.o3?.toStringAsFixed(1) ?? '--',
+        'Ozon permukaan',
+      ),
+      _Pollutant(
+        'SO₂',
+        data?.so2?.toStringAsFixed(1) ?? '--',
+        'Sulfur dioksida',
+      ),
+      _Pollutant(
+        'NH₃',
+        data?.nh3?.toStringAsFixed(1) ?? '--',
+        'Amonia lingkungan',
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Detail Polutan Utama',
+          style: TextStyle(
+            color: navy,
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Konsentrasi polutan dari Open-Meteo',
+          style: TextStyle(
+            color: muted,
+            fontSize: 11,
+          ),
+        ),
+        const SizedBox(height: 12),
+        GridView.builder(
+          itemCount: items.length,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 9,
+            mainAxisSpacing: 9,
+            mainAxisExtent: 116,
+          ),
+          itemBuilder: (context, index) {
+            return _pollutantCard(items[index]);
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _pollutantCard(_Pollutant item) {
+    return _card(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  item.name,
+                  style: const TextStyle(
+                    color: muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: sky,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'Aktual',
+                  style: TextStyle(
+                    color: primary,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: item.value,
+                  style: const TextStyle(
+                    color: navy,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -.5,
+                  ),
+                ),
+                const TextSpan(
+                  text: ' µg/m³',
+                  style: TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 9,
+                  ),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 3),
+          Text(
+            item.description,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Color(0xFF94A3B8),
+              fontSize: 9,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _recentCity() {
+    final city = widget.lastCity;
+    final data = widget.airQuality;
+    final hasCity = city != null && city.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Row(
+          children: [
+            Icon(
+              Icons.history_rounded,
+              color: muted,
+              size: 20,
+            ),
+            SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                'Kota Terakhir Dicari',
+                style: TextStyle(
+                  color: navy,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Text(
+              'Tersimpan lokal',
+              style: TextStyle(
+                color: muted,
+                fontSize: 9,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _card(
+          padding: const EdgeInsets.all(12),
           child: Row(
             children: [
               Container(
                 width: 42,
                 height: 42,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: sky,
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Padding(
-                  padding: EdgeInsets.all(11),
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: primary,
-                  ),
+                child: const Icon(
+                  Icons.location_city_rounded,
+                  color: primary,
+                  size: 22,
                 ),
               ),
-              const SizedBox(width: 12),
-              const Expanded(
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hasCity ? city : 'Belum ada kota tersimpan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: navy,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      data != null && hasCity
+                          ? 'AQI ${data.aqi} • ${data.aqiLabel}'
+                          : 'Cari kota untuk menyimpan pencarian',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF94A3B8),
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 7),
+              TextButton(
+                onPressed: hasCity && data != null
+                    ? widget.onOpenDetails
+                    : null,
+                style: TextButton.styleFrom(
+                  backgroundColor: primary.withValues(alpha: .09),
+                  foregroundColor: primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 7,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Row(
+                  children: [
+                    Text(
+                      'Buka',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _loadingState() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _card(
+          padding: const EdgeInsets.all(16),
+          child: const Row(
+            children: [
+              SizedBox(
+                width: 36,
+                height: 36,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: primary,
+                ),
+              ),
+              SizedBox(width: 13),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -256,29 +1212,19 @@ class _HomeDashboardState extends State<HomeDashboard> {
         const SizedBox(height: 15),
         _loadingSkeleton(),
         const SizedBox(height: 14),
-        Row(
+        const Row(
           children: [
-            const Icon(
+            Icon(
               Icons.cloud_sync_rounded,
               color: primary,
               size: 16,
             ),
-            const SizedBox(width: 7),
-            const Expanded(
-              child: Text(
-                'Menghubungkan ke layanan Open-Meteo',
-                style: TextStyle(
-                  color: muted,
-                  fontSize: 10,
-                ),
-              ),
-            ),
-            SizedBox(
-              width: 12,
-              height: 12,
-              child: CircularProgressIndicator(
-                strokeWidth: 1.8,
-                color: primary.withValues(alpha: .7),
+            SizedBox(width: 7),
+            Text(
+              'Menghubungkan ke layanan Open-Meteo',
+              style: TextStyle(
+                color: muted,
+                fontSize: 10,
               ),
             ),
           ],
@@ -288,19 +1234,8 @@ class _HomeDashboardState extends State<HomeDashboard> {
   }
 
   Widget _loadingSkeleton() {
-    return Container(
+    return _card(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: primary.withValues(alpha: .07),
-            blurRadius: 22,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -320,7 +1255,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
             ],
           ),
           const SizedBox(height: 22),
-          _shimmer(width: double.infinity, height: 65),
+          _shimmer(height: 65),
           const SizedBox(height: 17),
           Row(
             children: [
@@ -343,11 +1278,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
               mainAxisExtent: 76,
             ),
             itemBuilder: (context, index) {
-              return _shimmer(
-                width: double.infinity,
-                height: 76,
-                radius: 15,
-              );
+              return _shimmer(height: 76, radius: 15);
             },
           ),
         ],
@@ -367,58 +1298,22 @@ class _HomeDashboardState extends State<HomeDashboard> {
     );
   }
 
-  // STATE 2: ERROR
-
   Widget _errorState() {
-    return Container(
-      width: double.infinity,
+    return _card(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: white,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: primary.withValues(alpha: .08),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
       child: Column(
         children: [
           Container(
-            width: 108,
-            height: 108,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF1E8),
+            width: 100,
+            height: 100,
+            decoration: const BoxDecoration(
+              color: Color(0xFFFFF1E8),
               shape: BoxShape.circle,
-              border: Border.all(
-                color: const Color(0xFFFFE0CC),
-                width: 1,
-              ),
             ),
-            child: const Stack(
-              alignment: Alignment.center,
-              children: [
-                Icon(
-                  Icons.cloud_off_rounded,
-                  size: 49,
-                  color: Color(0xFFF97316),
-                ),
-                Positioned(
-                  right: 7,
-                  bottom: 8,
-                  child: CircleAvatar(
-                    radius: 17,
-                    backgroundColor: Color(0xFFDC2626),
-                    child: Icon(
-                      Icons.wifi_off_rounded,
-                      size: 17,
-                      color: white,
-                    ),
-                  ),
-                ),
-              ],
+            child: const Icon(
+              Icons.cloud_off_rounded,
+              size: 49,
+              color: Color(0xFFF97316),
             ),
           ),
           const SizedBox(height: 20),
@@ -445,19 +1340,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
-            height: 52,
+            height: 50,
             child: ElevatedButton.icon(
               onPressed: _searching || _refreshing ? null : _retry,
-              icon: _searching || _refreshing
-                  ? const SizedBox(
-                      width: 17,
-                      height: 17,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: white,
-                      ),
-                    )
-                  : const Icon(Icons.refresh_rounded, size: 20),
+              icon: const Icon(Icons.refresh_rounded, size: 19),
               label: const Text(
                 'Coba Lagi',
                 style: TextStyle(
@@ -471,100 +1357,41 @@ class _HomeDashboardState extends State<HomeDashboard> {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(30),
                 ),
-                elevation: 3,
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 13),
           const Text(
-            'Pastikan koneksi internet stabil dan coba kembali.',
-            textAlign: TextAlign.center,
+            'Sumber data: Open-Meteo',
             style: TextStyle(
-              color: Color(0xFF94A3B8),
+              color: muted,
               fontSize: 10,
+              fontWeight: FontWeight.w600,
             ),
-          ),
-          const SizedBox(height: 18),
-          const Divider(color: Color(0xFFE2E8F0)),
-          const SizedBox(height: 9),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.info_outline_rounded,
-                size: 14,
-                color: primary,
-              ),
-              SizedBox(width: 6),
-              Text(
-                'Sumber data: Open-Meteo',
-                style: TextStyle(
-                  color: muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
           ),
         ],
       ),
     );
   }
 
-  // STATE 3: EMPTY
-
   Widget _emptyState() {
     const cities = ['Makassar', 'Jakarta', 'Bandung', 'Surabaya'];
 
-    return Container(
-      width: double.infinity,
+    return _card(
       padding: const EdgeInsets.fromLTRB(19, 23, 19, 22),
-      decoration: BoxDecoration(
-        color: white,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: primary.withValues(alpha: .08),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
       child: Column(
         children: [
           Container(
-            width: 108,
-            height: 108,
+            width: 105,
+            height: 105,
             decoration: const BoxDecoration(
-              color: Color(0xFFEAF2FF),
+              color: sky,
               shape: BoxShape.circle,
             ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                const Icon(
-                  Icons.travel_explore_rounded,
-                  color: primary,
-                  size: 52,
-                ),
-                Positioned(
-                  top: 7,
-                  right: 10,
-                  child: Container(
-                    width: 29,
-                    height: 29,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFDCFCE7),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.air_rounded,
-                      color: Color(0xFF059669),
-                      size: 17,
-                    ),
-                  ),
-                ),
-              ],
+            child: const Icon(
+              Icons.travel_explore_rounded,
+              color: primary,
+              size: 52,
             ),
           ),
           const SizedBox(height: 19),
@@ -642,27 +1469,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
               );
             }).toList(),
           ),
-          if (_searching) ...[
-            const SizedBox(height: 20),
-            const CircularProgressIndicator(
-              strokeWidth: 2.5,
-              color: primary,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Mencari data kota...',
-              style: TextStyle(
-                color: muted,
-                fontSize: 10,
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
-
-  // STATUS WHEN PREVIOUS DATA IS STILL AVAILABLE
 
   Widget _requestStatus() {
     if (_hasError) {
@@ -672,7 +1482,9 @@ class _HomeDashboardState extends State<HomeDashboard> {
         decoration: BoxDecoration(
           color: const Color(0xFFFFF1F2),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFECACA)),
+          border: Border.all(
+            color: const Color(0xFFFECACA),
+          ),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -724,947 +1536,6 @@ class _HomeDashboardState extends State<HomeDashboard> {
     return const SizedBox.shrink();
   }
 
-  Widget _header() => Container(
-    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-    decoration: BoxDecoration(
-      color: sky.withValues(alpha: .96),
-      boxShadow: [
-        BoxShadow(
-          color: navy.withValues(alpha: .04),
-          blurRadius: 10,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: white,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: const Icon(
-            Icons.cloud_rounded,
-            color: primary,
-            size: 25,
-          ),
-        ),
-        const SizedBox(width: 9),
-        const Text(
-          'AETHER',
-          style: TextStyle(
-            color: navy,
-            fontSize: 19,
-            fontWeight: FontWeight.w800,
-            letterSpacing: .5,
-          ),
-        ),
-        const Spacer(),
-        IconButton(
-          tooltip: 'Notifikasi',
-          onPressed: () => _message('Belum ada notifikasi.'),
-          icon: const Icon(
-            Icons.notifications_none_rounded,
-            color: muted,
-          ),
-        ),
-        const CircleAvatar(
-          radius: 17,
-          backgroundColor: primary,
-          child: Icon(
-            Icons.person_outline,
-            color: white,
-            size: 20,
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _greeting() => Row(
-    children: [
-      const Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Halo, selamat datang!',
-              style: TextStyle(
-                color: navy,
-                fontSize: 23,
-                height: 1.25,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -.5,
-              ),
-            ),
-            SizedBox(height: 5),
-            Text(
-              'Pantau kualitas udara hari ini untuk hidup lebih sehat.',
-              style: TextStyle(
-                color: muted,
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(width: 12),
-      Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: white,
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: primary.withValues(alpha: .10),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: const Icon(
-          Icons.eco_rounded,
-          color: primary,
-          size: 26,
-        ),
-      ),
-    ],
-  );
-
-  Widget _searchBar() => Container(
-    height: 54,
-    padding: const EdgeInsets.only(left: 16, right: 7),
-    decoration: BoxDecoration(
-      color: white,
-      borderRadius: BorderRadius.circular(30),
-      boxShadow: [
-        BoxShadow(
-          color: primary.withValues(alpha: .08),
-          blurRadius: 22,
-          offset: const Offset(0, 7),
-        ),
-      ],
-    ),
-    child: Row(
-      children: [
-        const Icon(
-          Icons.search_rounded,
-          color: Color(0xFF94A3B8),
-          size: 23,
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: TextField(
-            controller: _searchController,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _search(),
-            decoration: const InputDecoration(
-              hintText: 'Cari kota, misalnya Makassar...',
-              hintStyle: TextStyle(
-                color: Color(0xFF94A3B8),
-                fontSize: 13,
-              ),
-              border: InputBorder.none,
-              isDense: true,
-            ),
-          ),
-        ),
-        SizedBox(
-          width: 40,
-          height: 40,
-          child: ElevatedButton(
-            onPressed: _searching ? null : _search,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: primary,
-              foregroundColor: white,
-              padding: EdgeInsets.zero,
-              shape: const CircleBorder(),
-              elevation: 2,
-            ),
-            child: _searching
-                ? const SizedBox(
-                    width: 17,
-                    height: 17,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: white,
-                    ),
-                  )
-                : const Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 20,
-                  ),
-          ),
-        ),
-      ],
-    ),
-  );
-
-
-  Widget _heroCard() {
-    final data = widget.airQuality;
-    final aqi = data?.aqi;
-    final status = data?.aqiLabel ?? 'Belum tersedia';
-
-    final statusColor = switch (aqi) {
-      1 => const Color(0xFF059669),
-      2 => const Color(0xFF65A30D),
-      3 => const Color(0xFFF59E0B),
-      4 => const Color(0xFFF97316),
-      5 => const Color(0xFFDC2626),
-      _ => muted,
-    };
-
-    final recommendation = switch (aqi) {
-      1 => 'Kualitas udara baik. Aktivitas di luar ruangan umumnya aman.',
-      2 => 'Kualitas udara cukup. Sebagian kecil orang yang sensitif mungkin perlu memperhatikan kondisi tubuh.',
-      3 => 'Kelompok sensitif sebaiknya membatasi aktivitas luar ruangan yang terlalu lama.',
-      4 => 'Kurangi aktivitas luar ruangan. Gunakan masker jika harus beraktivitas di luar.',
-      5 => 'Hindari aktivitas luar ruangan dan tetap berada di dalam ruangan jika memungkinkan.',
-      _ => 'Cari kota untuk melihat informasi kualitas udara terkini.',
-    };
-
-    return Container(
-      decoration: BoxDecoration(
-        color: white,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: primary.withValues(alpha: .10),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 112,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Color(0xFFD8EAFB),
-                        Color(0xFFB9D9F7),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: CustomPaint(
-                    painter: _SkylinePainter(),
-                  ),
-                ),
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  child: _pill(
-                    const Text(
-                      'KUALITAS UDARA TERKINI',
-                      style: TextStyle(
-                        color: navy,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: .6,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 10,
-                  right: 12,
-                  child: _pill(
-                    const Icon(
-                      Icons.my_location_rounded,
-                      color: muted,
-                      size: 17,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(17, 12, 17, 16),
-            child: Column(
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.location_on,
-                                color: primary,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 3),
-                              Expanded(
-                                child: Text(
-                                  '${data?.city ?? '--'}, ${data?.country ?? '--'}',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: navy,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.only(left: 21, top: 3),
-                            child: Text(
-                              'Data kualitas udara Open-Meteo',
-                              style: TextStyle(
-                                color: muted,
-                                fontSize: 10,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusColor.withValues(alpha: .10),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: aqi?.toString() ?? '--',
-                                  style: TextStyle(
-                                    color: statusColor,
-                                    fontSize: 27,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const TextSpan(
-                                  text: ' / 5 AQI',
-                                  style: TextStyle(
-                                    color: navy,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Status: $status',
-                          style: TextStyle(
-                            color: statusColor,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 15),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: .08),
-                    borderRadius: BorderRadius.circular(17),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CircleAvatar(
-                        radius: 16,
-                        backgroundColor: white,
-                        child: Icon(
-                          Icons.health_and_safety_rounded,
-                          color: statusColor,
-                          size: 19,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Rekomendasi Kesehatan',
-                              style: TextStyle(
-                                color: navy,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              recommendation,
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 11,
-                                height: 1.45,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.schedule_rounded,
-                      color: Color(0xFF94A3B8),
-                      size: 14,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        'Pembaruan: ${data?.updatedAt.toLocal() ?? '--'}',
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 9,
-                        ),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _refreshing ? null : _refresh,
-                      style: TextButton.styleFrom(
-                        foregroundColor: primary,
-                        padding: EdgeInsets.zero,
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      icon: _refreshing
-                          ? const SizedBox(
-                              width: 13,
-                              height: 13,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.refresh_rounded,
-                              size: 15,
-                            ),
-                      label: const Text(
-                        'Segarkan',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _pill(Widget child) => Container(
-    padding: const EdgeInsets.symmetric(
-      horizontal: 10,
-      vertical: 7,
-    ),
-    decoration: BoxDecoration(
-      color: white.withValues(alpha: .92),
-      borderRadius: BorderRadius.circular(30),
-      boxShadow: [
-        BoxShadow(
-          color: navy.withValues(alpha: .06),
-          blurRadius: 8,
-        ),
-      ],
-    ),
-    child: child,
-  );
-
-  
-  Widget _highlights() {
-    final data = widget.airQuality;
-    final pm25 = data?.pm25;
-    final temperature = data?.temperature;
-    final humidity = data?.humidity;
-    final windSpeed = data?.windSpeed;
-
-    return _card(
-      padding: const EdgeInsets.all(15),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _weatherTile(
-                  Icons.thermostat_rounded,
-                  temperature != null
-                      ? '${temperature.toStringAsFixed(1)}°C'
-                      : '--',
-                  'Suhu',
-                  const Color(0xFFF59E0B),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _weatherTile(
-                  Icons.water_drop_outlined,
-                  humidity != null
-                      ? '${humidity.toStringAsFixed(0)}%'
-                      : '--',
-                  'Lembap',
-                  const Color(0xFF3988E8),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _weatherTile(
-                  Icons.air_rounded,
-                  windSpeed != null
-                      ? windSpeed.toStringAsFixed(1)
-                      : '--',
-                  'Angin km/j',
-                  const Color(0xFF0891B2),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: pm25?.toStringAsFixed(1) ?? '--',
-                  style: const TextStyle(
-                    color: navy,
-                    fontSize: 34,
-                    height: 1.1,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1,
-                  ),
-                ),
-                const TextSpan(
-                  text: '  µg/m³',
-                  style: TextStyle(
-                    color: Color(0xFF94A3B8),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: const Row(
-              children: [
-                _BarSegment(Color(0xFF10B981)),
-                _BarSegment(Color(0xFF84CC16)),
-                _BarSegment(Color(0xFFF59E0B)),
-                _BarSegment(Color(0xFFF97316)),
-                _BarSegment(Color(0xFFEF4444)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Pedoman WHO: 15 µg/m³ (rata-rata 24 jam)',
-                  style: TextStyle(
-                    color: Color(0xFF94A3B8),
-                    fontSize: 9,
-                  ),
-                ),
-              ),
-              Text(
-                'PM2.5',
-                style: TextStyle(
-                  color: muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _weatherTile(
-    IconData icon,
-    String value,
-    String label,
-    Color iconColor,
-  ) => _card(
-    padding: const EdgeInsets.symmetric(
-      vertical: 13,
-      horizontal: 5,
-    ),
-    child: Column(
-      children: [
-        Icon(icon, color: iconColor, size: 21),
-        const SizedBox(height: 5),
-        Text(
-          value,
-          style: const TextStyle(
-            color: navy,
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(
-            color: muted,
-            fontSize: 10,
-          ),
-        ),
-      ],
-    ),
-  );
-
-  
-  Widget _pollutants() {
-    final data = widget.airQuality;
-
-    final items = [
-      _Pollutant(
-        'PM10',
-        data?.pm10?.toStringAsFixed(1) ?? '--',
-        'Partikel debu kasar',
-      ),
-      _Pollutant(
-        'CO',
-        data?.co?.toStringAsFixed(1) ?? '--',
-        'Karbon monoksida',
-      ),
-      _Pollutant(
-        'NO',
-        data?.no?.toStringAsFixed(1) ?? '--',
-        'Nitrogen monoksida',
-      ),
-      _Pollutant(
-        'NO₂',
-        data?.no2?.toStringAsFixed(1) ?? '--',
-        'Nitrogen dioksida',
-      ),
-      _Pollutant(
-        'O₃',
-        data?.o3?.toStringAsFixed(1) ?? '--',
-        'Ozon permukaan',
-      ),
-      _Pollutant(
-        'SO₂',
-        data?.so2?.toStringAsFixed(1) ?? '--',
-        'Sulfur dioksida',
-      ),
-      _Pollutant(
-        'NH₃',
-        data?.nh3?.toStringAsFixed(1) ?? '--',
-        'Amonia lingkungan',
-      ),
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Detail Polutan Utama',
-                    style: TextStyle(
-                      color: navy,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  SizedBox(height: 3),
-                  Text(
-                    'Konsentrasi polutan dari Open-Meteo',
-                    style: TextStyle(
-                      color: muted,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.info_outline_rounded,
-              color: primary,
-              size: 16,
-            ),
-            const SizedBox(width: 4),
-            const Text(
-              'µg/m³',
-              style: TextStyle(
-                color: primary,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 11),
-        GridView.builder(
-          itemCount: items.length,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 9,
-            mainAxisSpacing: 9,
-            mainAxisExtent: 116,
-          ),
-          itemBuilder: (context, index) {
-            return _pollutantCard(items[index]);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _pollutantCard(_Pollutant item) {
-    return _card(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  item.name,
-                  style: const TextStyle(
-                    color: muted,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 7,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEAF5FF),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'Aktual',
-                  style: TextStyle(
-                    color: primary,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: item.value,
-                  style: const TextStyle(
-                    color: navy,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -.5,
-                  ),
-                ),
-                const TextSpan(
-                  text: ' µg/m³',
-                  style: TextStyle(
-                    color: Color(0xFF94A3B8),
-                    fontSize: 9,
-                  ),
-                ),
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 3),
-          Text(
-            item.description,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFF94A3B8),
-              fontSize: 9,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _recentCity() {
-    final city = widget.lastCity;
-    final data = widget.airQuality;
-    final hasCity = city != null && city.isNotEmpty;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(
-              Icons.history_rounded,
-              color: muted,
-              size: 20,
-            ),
-            const SizedBox(width: 7),
-            const Expanded(
-              child: Text(
-                'Kota Terakhir Dicari',
-                style: TextStyle(
-                  color: navy,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            Text(
-              'Tersimpan lokal',
-              style: TextStyle(
-                color: muted.withValues(alpha: .75),
-                fontSize: 9,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        _card(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEAF5FF),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Center(
-                  child: Icon(
-                    Icons.location_city_rounded,
-                    color: primary,
-                    size: 22,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      hasCity ? city : 'Belum ada kota tersimpan',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: navy,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      data != null && hasCity
-                          ? 'AQI ${data.aqi} • ${data.aqiLabel}'
-                          : 'Cari kota untuk menyimpan pencarian',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 9,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 7),
-              TextButton(
-                onPressed: hasCity
-                    ? () {
-                        _searchController.text = city;
-                        _search();
-                      }
-                    : null,
-                style: TextButton.styleFrom(
-                  backgroundColor: primary.withValues(alpha: .09),
-                  foregroundColor: primary,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 7,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Row(
-                  children: [
-                    Text(
-                      'Buka',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 15,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _card({
     required Widget child,
     required EdgeInsets padding,
@@ -1687,8 +1558,6 @@ class _HomeDashboardState extends State<HomeDashboard> {
     );
   }
 }
-
-// SHIMMER ANIMATION
 
 class _ShimmerBlock extends StatefulWidget {
   const _ShimmerBlock({
@@ -1765,12 +1634,14 @@ class _BarSegment extends StatelessWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Expanded(
-    child: ColoredBox(
-      color: color,
-      child: const SizedBox(height: 7),
-    ),
-  );
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: ColoredBox(
+        color: color,
+        child: const SizedBox(height: 7),
+      ),
+    );
+  }
 }
 
 class _SkylinePainter extends CustomPainter {

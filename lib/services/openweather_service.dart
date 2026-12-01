@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -17,7 +18,6 @@ class OpenWeatherService {
       throw Exception('Nama kota tidak boleh kosong.');
     }
 
-    // 1. Mencari koordinat kota
     final geocodingUri = Uri.https(
       'geocoding-api.open-meteo.com',
       '/v1/search',
@@ -48,13 +48,29 @@ class OpenWeatherService {
 
     final location = results.first as Map<String, dynamic>;
 
-    final latitude = (location['latitude'] as num).toDouble();
-    final longitude = (location['longitude'] as num).toDouble();
+    return fetchAirQualityByCoordinates(
+      latitude: (location['latitude'] as num).toDouble(),
+      longitude: (location['longitude'] as num).toDouble(),
+      cityName: location['name'] as String? ?? trimmedCity,
+      country: location['country'] as String? ?? '',
+    );
+  }
 
-    final cityName = location['name'] as String? ?? trimmedCity;
-    final country = location['country'] as String? ?? '';
+  Future<AirQuality> fetchAirQualityByCoordinates({
+    required double latitude,
+    required double longitude,
+    required String cityName,
+    required String country,
+  }) async {
+    if (!latitude.isFinite ||
+        !longitude.isFinite ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180) {
+      throw Exception('Koordinat lokasi tidak valid.');
+    }
 
-    // 2. Mengambil data kualitas udara
     final airQualityUri = Uri.https(
       'air-quality-api.open-meteo.com',
       '/v1/air-quality',
@@ -63,7 +79,7 @@ class OpenWeatherService {
         'longitude': longitude.toString(),
         'current':
             'pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide,ammonia,us_aqi',
-        'timezone': 'auto',
+        'timezone': 'GMT',
       },
     );
 
@@ -85,7 +101,6 @@ class OpenWeatherService {
       throw Exception('Data kualitas udara belum tersedia.');
     }
 
-    // 3. Mengambil data cuaca
     final weatherUri = Uri.https(
       'api.open-meteo.com',
       '/v1/forecast',
@@ -94,7 +109,7 @@ class OpenWeatherService {
         'longitude': longitude.toString(),
         'current':
             'temperature_2m,relative_humidity_2m,wind_speed_10m',
-        'timezone': 'auto',
+        'timezone': 'GMT',
       },
     );
 
@@ -116,7 +131,6 @@ class OpenWeatherService {
       throw Exception('Data cuaca belum tersedia.');
     }
 
-    // 4. Mengubah US AQI menjadi skala 1–5
     final usAqi = (airCurrent['us_aqi'] as num?)?.toDouble();
 
     if (usAqi == null) {
@@ -137,11 +151,14 @@ class OpenWeatherService {
       aqi = 5;
     }
 
-    // 5. Menggabungkan data untuk model AirQuality
     final currentTime = airCurrent['time'] as String?;
 
     final updatedAt = currentTime != null
-        ? DateTime.parse(currentTime).toUtc()
+        ? DateTime.parse(
+            currentTime.endsWith('Z')
+                ? currentTime
+                : '${currentTime}Z',
+          ).toUtc()
         : DateTime.now().toUtc();
 
     final convertedJson = {
